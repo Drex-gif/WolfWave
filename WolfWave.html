@@ -1,0 +1,1115 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PiBox Live - Real Hardware Direct</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            zinc: {
+              950: '#09090b',
+            }
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    /* Custom scrollbar styles */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #3f3f46;
+      border-radius: 10px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #52525b;
+    }
+    /* Simple fade in animation */
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(8px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .animate-fade-in {
+      animation: fadeIn 0.3s ease-out forwards;
+    }
+  </style>
+</head>
+<body id="body-bg" class="min-h-screen bg-zinc-950 text-zinc-100 transition-all duration-700 font-sans p-4 md:p-8 selection:bg-indigo-500 selection:text-white">
+
+  <!-- --- NOTIFICATION TOAST --- -->
+  <div id="toast" class="hidden max-w-7xl mx-auto mb-6 p-4 rounded-xl border flex items-center justify-between gap-3 animate-fade-in">
+    <div class="flex items-center gap-3">
+      <i id="toast-icon" data-lucide="alert-circle" class="w-5 h-5"></i>
+      <p id="toast-message" class="text-xs font-mono"></p>
+    </div>
+    <button onclick="hideToast()" class="text-xs underline hover:text-white">Acknowledge</button>
+  </div>
+
+  <!-- --- HEADER --- -->
+  <header class="max-w-7xl mx-auto flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-zinc-800/50 pb-6 mb-8">
+    <div class="flex items-center gap-3">
+      <div class="p-3 bg-indigo-600 rounded-2xl shadow-lg shadow-indigo-600/30 text-white animate-pulse">
+        <i data-lucide="radio" class="w-7 h-7"></i>
+      </div>
+      <div>
+        <h1 class="text-2xl font-black tracking-tight flex items-center gap-2">
+          PiBox Live <span class="text-xs bg-indigo-500/10 text-indigo-400 px-2.5 py-0.5 rounded-full border border-indigo-500/20 font-mono">Hardware-Native</span>
+        </h1>
+        <p class="text-xs text-zinc-400">Directly communicating with spotDL-daemon & hardware sound routes 🎧</p>
+      </div>
+    </div>
+
+    <!-- System Actions & Mode -->
+    <div class="flex flex-wrap items-center gap-3">
+      <button 
+        id="sync-btn"
+        onclick="handleSpotifySync()"
+        class="flex items-center gap-2 px-4 py-2.5 rounded-xl font-semibold transition-all transform active:scale-95 text-sm bg-emerald-600 hover:bg-emerald-500 text-white shadow-lg shadow-emerald-600/20"
+      >
+        <i data-lucide="refresh-cw" class="w-4 h-4"></i>
+        <span>Force System spotDL Sync</span>
+      </button>
+
+      <!-- Tab Switcher -->
+      <div class="bg-zinc-900/80 p-1 rounded-xl border border-zinc-800 flex">
+        <button 
+          id="btn-tab-player"
+          onclick="switchTab('player')"
+          class="flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold transition bg-zinc-800 text-white"
+        >
+          <i data-lucide="music" class="w-3.5 h-3.5"></i> Local Player
+        </button>
+        <button 
+          id="btn-tab-sequencer"
+          onclick="switchTab('sequencer')"
+          class="flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold transition text-zinc-400 hover:text-zinc-100"
+        >
+          <i data-lucide="grid" class="w-3.5 h-3.5"></i> Live Sequencer
+        </button>
+      </div>
+
+      <!-- Theme Selector -->
+      <button 
+        onclick="toggleTheme()"
+        class="p-2.5 rounded-xl bg-zinc-900/60 border border-zinc-800 hover:bg-zinc-800/80 transition text-zinc-400 hover:text-zinc-200"
+      >
+        <i id="theme-icon" data-lucide="sun" class="w-[18px] h-[18px]"></i>
+      </button>
+    </div>
+  </header>
+
+  <!-- --- MAIN CORE LAYOUT --- -->
+  <main class="max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-6">
+    
+    <!-- LEFT COLUMN: Player Controls, Library, Sequencer, & Queue -->
+    <div class="lg:col-span-8 flex flex-col gap-6">
+      
+      <!-- TAB 1: PLAYER CONTAINER -->
+      <section id="tab-content-player" class="flex flex-col gap-6">
+        
+        <!-- CURRENT TRACK CONTROLLER -->
+        <div class="bg-zinc-900/50 backdrop-blur-md rounded-3xl p-6 border border-zinc-800/60 relative overflow-hidden flex flex-col justify-between min-h-[300px]">
+          <!-- Canvas Visualizer Background -->
+          <div class="absolute inset-x-0 bottom-0 pointer-events-none opacity-30 z-0">
+            <canvas id="visualizer" class="w-full h-[120px]"></canvas>
+          </div>
+
+          <!-- Track Art and Titles -->
+          <div id="track-meta-container" class="relative z-10 flex flex-col md:flex-row gap-6 items-start md:items-center">
+            <!-- Dynamic Injection of Meta -->
+            <div class="text-center md:text-left py-12 text-zinc-500 w-full">
+              No active track loaded. Connect to your Pi system daemon or trigger a library song.
+            </div>
+          </div>
+
+          <!-- Playback Controls, Progress & Volume -->
+          <div class="relative z-10 mt-8 pt-4 border-t border-zinc-800/40">
+            <div class="flex items-center justify-between text-xs text-zinc-400 mb-2 font-mono">
+              <span id="time-progress">0:00</span>
+              <span id="time-total">0:00</span>
+            </div>
+
+            <!-- Seek Slider -->
+            <div id="seek-container" onclick="handleSeek(event)" class="w-full bg-zinc-800 hover:bg-zinc-700/80 h-2 rounded-full cursor-pointer mb-6 overflow-hidden relative">
+              <div id="seek-fill" class="bg-indigo-500 h-full rounded-full transition-all duration-300 w-0"></div>
+            </div>
+
+            <!-- Transport Control Bar -->
+            <div class="flex flex-col sm:flex-row items-center justify-between gap-4">
+              <div class="flex items-center gap-6">
+                <button onclick="sendPlayerControl('prev')" class="text-zinc-400 hover:text-white transform transition hover:scale-110 active:scale-95">
+                  <i data-lucide="rotate-ccw" class="w-[22px] h-[22px]"></i>
+                </button>
+                <button onclick="togglePlayback()" class="p-4 bg-indigo-600 hover:bg-indigo-500 text-white rounded-full shadow-lg shadow-indigo-600/30 transform transition hover:scale-105 active:scale-95">
+                  <i id="play-pause-icon" data-lucide="play" class="w-7 h-7"></i>
+                </button>
+                <button onclick="sendPlayerControl('next')" class="text-zinc-400 hover:text-white transform transition hover:scale-110 active:scale-95">
+                  <i data-lucide="skip-forward" class="w-[22px] h-[22px]"></i>
+                </button>
+              </div>
+
+              <!-- Volume Control -->
+              <div class="flex items-center gap-2.5 w-full sm:w-44">
+                <i data-lucide="volume-2" class="w-4 h-4 text-zinc-400"></i>
+                <input 
+                  type="range" 
+                  id="volume-slider"
+                  min="0" 
+                  max="100" 
+                  value="80" 
+                  oninput="handleVolumeChange(event)"
+                  class="w-full accent-indigo-500 bg-zinc-800 h-1.5 rounded-lg cursor-pointer appearance-none" 
+                />
+                <span id="volume-label" class="text-xs font-mono text-zinc-400 w-8 text-right">80%</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- FILE TRACK BROWSER -->
+        <div class="bg-zinc-900/50 backdrop-blur-md rounded-3xl p-6 border border-zinc-800/60">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
+            <div>
+              <h3 class="text-lg font-bold flex items-center gap-2 text-white">
+                <i data-lucide="layers" class="w-[18px] h-[18px] text-indigo-400"></i>
+                Local Music Library
+              </h3>
+              <p class="text-xs text-zinc-400">Scanning `/mnt/music` or micro-SD storage directly</p>
+            </div>
+
+            <!-- Library Live Search Bar -->
+            <div class="relative">
+              <i data-lucide="search" class="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500 w-4 h-4"></i>
+              <input 
+                type="text" 
+                id="search-input"
+                placeholder="Search downloaded tracks..." 
+                oninput="handleSearch(event)"
+                class="bg-zinc-800/60 border border-zinc-700/50 text-zinc-100 rounded-xl pl-9 pr-4 py-2 text-sm focus:outline-none focus:border-indigo-500/80 transition w-full sm:w-64"
+              />
+            </div>
+          </div>
+
+          <!-- Song Injection Target -->
+          <div id="library-list" class="grid grid-cols-1 sm:grid-cols-2 gap-3 max-h-[340px] overflow-y-auto pr-1">
+            <div class="col-span-full py-10 text-center text-zinc-500 text-sm">
+              Waiting for files to load...
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: STEP SEQUENCER CONTAINER -->
+      <section id="tab-content-sequencer" class="hidden bg-zinc-900/50 backdrop-blur-md rounded-3xl p-6 border border-zinc-800/60 flex-col gap-6 animate-fade-in">
+        <div class="flex items-center justify-between">
+          <div>
+            <h3 class="text-lg font-bold flex items-center gap-2 text-white">
+              <i data-lucide="grid" class="w-[18px] h-[18px] text-indigo-400"></i>
+              Interactive Step Sequencer
+            </h3>
+            <p class="text-xs text-zinc-400">Trigger real-time browser AudioNodes over your playing background audio.</p>
+          </div>
+          <div class="flex gap-2">
+            <button onclick="clearSequencer()" class="px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-300 font-medium transition">
+              Clear Matrix
+            </button>
+            <button id="seq-toggle-btn" onclick="toggleSequencer()" class="px-4 py-1.5 rounded-lg text-xs font-bold transition bg-indigo-600 hover:bg-indigo-500 text-white">
+              Run Sequencer
+            </button>
+          </div>
+        </div>
+
+        <!-- Sequencer Matrix -->
+        <div class="flex flex-col gap-3" id="sequencer-grid-container">
+          <!-- Dynamically Injected Rows -->
+        </div>
+      </section>
+
+      <!-- LIVE QUEUE VIEWER -->
+      <div class="bg-zinc-900/50 backdrop-blur-md rounded-3xl p-6 border border-zinc-800/60">
+        <div class="flex items-center justify-between mb-4">
+          <div>
+            <h3 class="text-lg font-bold text-white">Live Queue</h3>
+            <p id="queue-status-text" class="text-xs text-zinc-400">0 track(s) lined up</p>
+          </div>
+          <button onclick="sendPlayerControl('queue_clear')" class="flex items-center gap-1.5 text-xs text-zinc-400 hover:text-rose-400 transition">
+            <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+            Clear Upcoming
+          </button>
+        </div>
+
+        <!-- Queue Target List -->
+        <div id="queue-list" class="flex flex-col gap-2 max-h-[180px] overflow-y-auto pr-1">
+          <div class="text-center py-6 text-zinc-500 text-xs">
+            Nothing upcoming. Add tracks from your library!
+          </div>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- RIGHT COLUMN: Settings, Hardware Status, Bluetooth, & WiFi Connection -->
+    <div class="lg:col-span-4 flex flex-col gap-6">
+      
+      <!-- HARDWARE STATUS PANEL -->
+      <div class="bg-zinc-900/50 backdrop-blur-md rounded-3xl p-6 border border-zinc-800/60">
+        <h3 class="text-md font-bold mb-4 flex items-center gap-2 text-white">
+          <i data-lucide="cpu" class="w-4 h-4 text-indigo-400"></i>
+          Raspberry Pi Live Telemetry
+        </h3>
+
+        <!-- Error/Offline Guard -->
+        <div id="hardware-offline" class="hidden text-center py-4 text-xs text-rose-400 flex items-center justify-center gap-2">
+          <i data-lucide="alert-circle" class="w-3.5 h-3.5"></i> Telemetry Link offline. Verify host daemon.
+        </div>
+
+        <!-- Hardware Data Grid -->
+        <div id="hardware-metrics-grid" class="grid grid-cols-3 gap-3">
+          <!-- CPU Usage -->
+          <div class="bg-zinc-800/40 border border-zinc-800 p-3 rounded-2xl flex flex-col items-center">
+            <i data-lucide="cpu" class="w-[18px] h-[18px] text-blue-400 mb-1"></i>
+            <span class="text-[10px] text-zinc-400">CPU</span>
+            <span id="hardware-cpu" class="text-sm font-black font-mono text-zinc-200 mt-1">0%</span>
+            <div class="w-full bg-zinc-800 h-1.5 rounded-full mt-2 overflow-hidden">
+              <div id="cpu-bar" class="bg-blue-400 h-full w-0 transition-all duration-500"></div>
+            </div>
+          </div>
+
+          <!-- RAM Usage -->
+          <div class="bg-zinc-800/40 border border-zinc-800 p-3 rounded-2xl flex flex-col items-center">
+            <i data-lucide="hard-drive" class="w-[18px] h-[18px] text-emerald-400 mb-1"></i>
+            <span class="text-[10px] text-zinc-400">RAM</span>
+            <span id="hardware-ram" class="text-sm font-black font-mono text-zinc-200 mt-1">0%</span>
+            <div class="w-full bg-zinc-800 h-1.5 rounded-full mt-2 overflow-hidden">
+              <div id="ram-bar" class="bg-emerald-400 h-full w-0 transition-all duration-500"></div>
+            </div>
+          </div>
+
+          <!-- Temp -->
+          <div class="bg-zinc-800/40 border border-zinc-800 p-3 rounded-2xl flex flex-col items-center">
+            <i data-lucide="thermometer" class="w-[18px] h-[18px] text-rose-400 mb-1"></i>
+            <span class="text-[10px] text-zinc-400">Temp</span>
+            <span id="hardware-temp" class="text-sm font-black font-mono text-zinc-200 mt-1">0°C</span>
+            <div class="w-full bg-zinc-800 h-1.5 rounded-full mt-2 overflow-hidden">
+              <div id="temp-bar" class="bg-amber-400 h-full w-0 transition-all duration-500"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- SLEEP TIMER SECTOR -->
+      <div class="bg-zinc-900/50 backdrop-blur-md rounded-3xl p-6 border border-zinc-800/60">
+        <h3 class="text-md font-bold mb-1 flex items-center gap-2 text-white">
+          <i data-lucide="clock" class="w-4 h-4 text-indigo-400"></i>
+          Sleep Timer with Fade-Out
+        </h3>
+        <p class="text-xs text-zinc-400 mb-4">Pi handles gradual gain attenuation internally</p>
+
+        <div class="flex gap-2">
+          <button onclick="setSleepTimer('off')" id="sleep-btn-off" class="flex-1 py-2 rounded-xl text-xs font-semibold transition bg-indigo-600 text-white shadow-lg shadow-indigo-600/20">Disabled</button>
+          <button onclick="setSleepTimer('15')" id="sleep-btn-15" class="flex-1 py-2 rounded-xl text-xs font-semibold transition bg-zinc-800/60 hover:bg-zinc-800 text-zinc-400">15 Min</button>
+          <button onclick="setSleepTimer('30')" id="sleep-btn-30" class="flex-1 py-2 rounded-xl text-xs font-semibold transition bg-zinc-800/60 hover:bg-zinc-800 text-zinc-400">30 Min</button>
+          <button onclick="setSleepTimer('60')" id="sleep-btn-60" class="flex-1 py-2 rounded-xl text-xs font-semibold transition bg-zinc-800/60 hover:bg-zinc-800 text-zinc-400">60 Min</button>
+        </div>
+      </div>
+
+      <!-- BLUETOOTH CONTROL PANEL -->
+      <div class="bg-zinc-900/50 backdrop-blur-md rounded-3xl p-6 border border-zinc-800/60">
+        <div class="flex items-center justify-between mb-4">
+          <div>
+            <h3 class="text-md font-bold text-white flex items-center gap-2">
+              <i data-lucide="bluetooth" class="w-4 h-4 text-indigo-400"></i>
+              Bluetooth Output
+            </h3>
+            <p class="text-xs text-zinc-400">Configured paired bluetooth system audio routes</p>
+          </div>
+          <button 
+            id="scan-bt-btn"
+            onclick="fetchBluetoothDevices()" 
+            class="text-xs bg-indigo-500/10 text-indigo-400 border border-indigo-500/20 px-2.5 py-1 rounded-lg hover:bg-indigo-500/20 transition disabled:opacity-50"
+          >
+            Scan Devices
+          </button>
+        </div>
+
+        <!-- Bluetooth List -->
+        <div id="bt-devices-list" class="flex flex-col gap-2">
+          <div class="text-center py-2 text-xs text-zinc-500">
+            No Bluetooth devices found. Click Scan.
+          </div>
+        </div>
+      </div>
+
+      <!-- WIFI SETUP PANEL -->
+      <div class="bg-zinc-900/50 backdrop-blur-md rounded-3xl p-6 border border-zinc-800/60">
+        <h3 class="text-md font-bold mb-1 flex items-center gap-2 text-white">
+          <i data-lucide="wifi" class="w-4 h-4 text-indigo-400"></i>
+          System Wi-Fi Credentials
+        </h3>
+        <p class="text-xs text-zinc-400 mb-4">Connect Pi directly to other router environments</p>
+
+        <form id="wifi-form" onsubmit="handleWifiSave(event)" class="flex flex-col gap-3">
+          <div>
+            <label class="block text-[10px] text-zinc-400 uppercase font-mono mb-1">Wi-Fi SSID</label>
+            <input 
+              type="text" 
+              id="wifi-ssid"
+              placeholder="Network name" 
+              required
+              class="w-full bg-zinc-800/60 border border-zinc-800 text-zinc-100 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-indigo-500 transition"
+            />
+          </div>
+
+          <div>
+            <label class="block text-[10px] text-zinc-400 uppercase font-mono mb-1">Password</label>
+            <input 
+              type="password" 
+              id="wifi-password"
+              placeholder="Network password" 
+              required
+              class="w-full bg-zinc-800/60 border border-zinc-800 text-zinc-100 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-indigo-500 transition"
+            />
+          </div>
+
+          <button 
+            type="submit"
+            class="w-full py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-bold transition active:scale-95"
+          >
+            Apply Network Credentials
+          </button>
+        </form>
+      </div>
+
+    </div>
+  </main>
+
+  <!-- --- FOOTER --- -->
+  <footer class="max-w-7xl mx-auto mt-12 border-t border-zinc-800/50 pt-6 text-center text-xs text-zinc-500 flex flex-col sm:flex-row justify-between items-center gap-4">
+    <p>© 2026 PiBox Music Companion. Connected directly to Linux audio pipeline.</p>
+    <div class="flex gap-4">
+      <span class="hover:text-zinc-300 transition cursor-pointer">Endpoint: /api/hardware</span>
+      <span class="hover:text-zinc-300 transition cursor-pointer">Daemon System Node: online</span>
+    </div>
+  </footer>
+
+  <!-- --- JAVASCRIPT --- -->
+  <script>
+    // System Config
+    const API_BASE = '/api';
+
+    // Application State
+    let state = {
+      library: [],
+      currentTrack: null,
+      isPlaying: false,
+      queue: [],
+      searchQuery: '',
+      darkMode: true,
+      hardware: { cpu: 0, ram: 0, temp: 0, error: null },
+      volume: 80,
+      trackProgress: 0,
+      trackDuration: 0,
+      sleepTimer: 'off',
+      btDevices: [],
+      activeTab: 'player'
+    };
+
+    // Sequencer State (4 tracks, 8 steps)
+    const tracksLabels = ['🥁 Bass Kick', '🥁 Snare Accent', '✨ High Hat', '🎹 Synth Hit'];
+    let sequencerPlaying = false;
+    let currentStep = 0;
+    let sequencerGrid = [
+      [0, 0, 0, 0, 0, 0, 0, 0], // Kick
+      [0, 0, 0, 0, 0, 0, 0, 0], // Snare
+      [0, 0, 0, 0, 0, 0, 0, 0], // Hi-hat
+      [0, 0, 0, 0, 0, 0, 0, 0]  // Synth
+    ];
+    let sequencerInterval = null;
+
+    // Canvas / Visualizer Variables
+    let animationFrameId = null;
+
+    // Notification helper
+    function notify(text, type = 'info') {
+      const toast = document.getElementById('toast');
+      const toastMsg = document.getElementById('toast-message');
+      const toastIcon = document.getElementById('toast-icon');
+
+      toastMsg.innerText = text;
+      toast.className = `max-w-7xl mx-auto mb-6 p-4 rounded-xl border flex items-center justify-between gap-3 animate-fade-in `;
+
+      if (type === 'error') {
+        toast.classList.add('bg-rose-500/10', 'border-rose-500/30', 'text-rose-400');
+        toastIcon.setAttribute('data-lucide', 'alert-circle');
+      } else if (type === 'success') {
+        toast.classList.add('bg-emerald-500/10', 'border-emerald-500/30', 'text-emerald-400');
+        toastIcon.setAttribute('data-lucide', 'check-circle');
+      } else {
+        toast.classList.add('bg-zinc-900/90', 'border-zinc-800', 'text-zinc-300');
+        toastIcon.setAttribute('data-lucide', 'alert-circle');
+      }
+
+      toast.classList.remove('hidden');
+      lucide.createIcons();
+
+      if (type !== 'error') {
+        setTimeout(hideToast, 6000);
+      }
+    }
+
+    function hideToast() {
+      document.getElementById('toast').classList.add('hidden');
+    }
+
+    // Tab Navigation
+    function switchTab(tab) {
+      state.activeTab = tab;
+      const playerTab = document.getElementById('tab-content-player');
+      const seqTab = document.getElementById('tab-content-sequencer');
+      const btnPlayer = document.getElementById('btn-tab-player');
+      const btnSeq = document.getElementById('btn-tab-sequencer');
+
+      if (tab === 'player') {
+        playerTab.classList.remove('hidden');
+        seqTab.classList.add('hidden');
+        btnPlayer.className = "flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold transition bg-zinc-800 text-white";
+        btnSeq.className = "flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold transition text-zinc-400 hover:text-zinc-100";
+      } else {
+        playerTab.classList.add('hidden');
+        seqTab.classList.remove('hidden');
+        seqTab.classList.add('flex');
+        btnPlayer.className = "flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold transition text-zinc-400 hover:text-zinc-100";
+        btnSeq.className = "flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold transition bg-zinc-800 text-white";
+      }
+    }
+
+    // Toggle Theme
+    function toggleTheme() {
+      state.darkMode = !state.darkMode;
+      const html = document.documentElement;
+      const body = document.getElementById('body-bg');
+      const themeIcon = document.getElementById('theme-icon');
+
+      if (state.darkMode) {
+        html.classList.add('dark');
+        body.classList.remove('bg-slate-50', 'text-slate-800');
+        body.classList.add('bg-zinc-950', 'text-zinc-100');
+        themeIcon.setAttribute('data-lucide', 'sun');
+      } else {
+        html.classList.remove('dark');
+        body.classList.remove('bg-zinc-950', 'text-zinc-100');
+        body.classList.add('bg-slate-50', 'text-slate-800');
+        themeIcon.setAttribute('data-lucide', 'moon');
+      }
+      lucide.createIcons();
+    }
+
+    // --- API CALLS ---
+
+    // Load Music Library
+    async function fetchLibrary() {
+      try {
+        const response = await fetch(`${API_BASE}/library`);
+        if (!response.ok) throw new Error("Could not load music files from storage");
+        const data = await response.json();
+        state.library = data.library || [];
+        
+        if (state.library.length > 0 && !state.currentTrack) {
+          state.currentTrack = state.library[0];
+        }
+        renderLibrary();
+        renderCurrentTrack();
+      } catch (err) {
+        notify(`Library Fetch Error: ${err.message}`, "error");
+      }
+    }
+
+    // Fetch live system playback
+    async function fetchPlaybackState() {
+      try {
+        const response = await fetch(`${API_BASE}/player/state`);
+        if (!response.ok) throw new Error("Playback status unreachable");
+        const data = await response.json();
+
+        state.isPlaying = data.isPlaying;
+        state.volume = data.volume;
+        state.trackProgress = data.progress;
+        state.trackDuration = data.duration;
+        if (data.currentTrack) {
+          state.currentTrack = data.currentTrack;
+        }
+        state.queue = data.queue || [];
+
+        renderCurrentTrack();
+        renderQueue();
+      } catch (err) {
+        console.error("Status sync failing over background", err);
+      }
+    }
+
+    // General command trigger API
+    async function sendPlayerControl(action, payload = {}) {
+      try {
+        const response = await fetch(`${API_BASE}/player/control`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action, ...payload })
+        });
+        if (!response.ok) throw new Error(`Failed to execute ${action}`);
+        await fetchPlaybackState();
+      } catch (err) {
+        notify(err.message, "error");
+      }
+    }
+
+    // Execute spotDL Sync Script
+    async function handleSpotifySync() {
+      notify("Initiating spotDL sync on your Pi's hardware...", "info");
+      const btn = document.getElementById('sync-btn');
+      btn.disabled = true;
+      btn.classList.add('opacity-50');
+
+      try {
+        const response = await fetch(`${API_BASE}/sync`, { method: 'POST' });
+        if (!response.ok) throw new Error("Sync failed to start on system backend");
+        const data = await response.json();
+
+        notify(data.message || "Spotify synchronization pipeline executed successfully!", "success");
+        await fetchLibrary();
+      } catch (err) {
+        notify(err.message, "error");
+      } finally {
+        btn.disabled = false;
+        btn.classList.remove('opacity-50');
+      }
+    }
+
+    // Get Pi Telemetry metrics
+    async function fetchSystemMetrics() {
+      try {
+        const response = await fetch(`${API_BASE}/hardware`);
+        if (!response.ok) throw new Error("Hardware metrics unavailable");
+        const metrics = await response.json();
+
+        state.hardware = { cpu: metrics.cpu, ram: metrics.ram, temp: metrics.temp, error: null };
+        document.getElementById('hardware-offline').classList.add('hidden');
+        document.getElementById('hardware-metrics-grid').classList.remove('hidden');
+
+        // Update UI displays
+        document.getElementById('hardware-cpu').innerText = `${metrics.cpu}%`;
+        document.getElementById('cpu-bar').style.width = `${metrics.cpu}%`;
+
+        document.getElementById('hardware-ram').innerText = `${metrics.ram}%`;
+        document.getElementById('ram-bar').style.width = `${metrics.ram}%`;
+
+        document.getElementById('hardware-temp').innerText = `${metrics.temp}°C`;
+        document.getElementById('temp-bar').style.width = `${(metrics.temp / 85) * 100}%`;
+      } catch (err) {
+        state.hardware.error = "Offline";
+        document.getElementById('hardware-offline').classList.remove('hidden');
+        document.getElementById('hardware-metrics-grid').classList.add('hidden');
+      }
+    }
+
+    // Bluetooth setup APIs
+    async function fetchBluetoothDevices() {
+      const btn = document.getElementById('scan-bt-btn');
+      btn.innerText = "Scanning...";
+      btn.disabled = true;
+
+      try {
+        const response = await fetch(`${API_BASE}/bluetooth/devices`);
+        if (!response.ok) throw new Error("Bluetooth controller failing on Pi OS");
+        const data = await response.json();
+        state.btDevices = data.devices || [];
+        renderBluetooth();
+      } catch (err) {
+        notify(`Bluetooth Discovery Failed: ${err.message}`, "error");
+      } finally {
+        btn.innerText = "Scan Devices";
+        btn.disabled = false;
+      }
+    }
+
+    async function toggleBluetoothDevice(deviceId, currentConnected) {
+      const endpoint = currentConnected ? 'disconnect' : 'connect';
+      try {
+        const response = await fetch(`${API_BASE}/bluetooth/${endpoint}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ deviceId })
+        });
+        if (!response.ok) throw new Error(`Could not ${endpoint} device`);
+        notify(`Bluetooth route updated successfully`, "success");
+        await fetchBluetoothDevices();
+      } catch (err) {
+        notify(err.message, "error");
+      }
+    }
+
+    // System Sleep Timer
+    async function setSleepTimer(minutes) {
+      state.sleepTimer = minutes;
+      
+      // Update Selection buttons
+      ['off', '15', '30', '60'].forEach(t => {
+        const el = document.getElementById(`sleep-btn-${t}`);
+        if (t === minutes) {
+          el.className = "flex-1 py-2 rounded-xl text-xs font-semibold transition bg-indigo-600 text-white shadow-lg shadow-indigo-600/20";
+        } else {
+          el.className = "flex-1 py-2 rounded-xl text-xs font-semibold transition bg-zinc-800/60 hover:bg-zinc-800 text-zinc-400";
+        }
+      });
+
+      try {
+        const response = await fetch(`${API_BASE}/system/sleeptimer`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ minutes: minutes === 'off' ? 0 : parseInt(minutes) })
+        });
+        if (!response.ok) throw new Error("Failed to program hardware sleep timer");
+        notify(`Sleep timer successfully updated to ${minutes} min`, "success");
+      } catch (err) {
+        notify(err.message, "error");
+      }
+    }
+
+    // Wi-Fi Configuration Saving
+    async function handleWifiSave(event) {
+      event.preventDefault();
+      const ssid = document.getElementById('wifi-ssid').value;
+      const password = document.getElementById('wifi-password').value;
+
+      notify("Writing connection values to /etc/wpa_supplicant...", "info");
+      try {
+        const response = await fetch(`${API_BASE}/wifi/setup`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ssid, password })
+        });
+        if (!response.ok) throw new Error("System configuration modification rejected");
+
+        notify("Network credentials written! Pi is joining new AP.", "success");
+        document.getElementById('wifi-ssid').value = "";
+        document.getElementById('wifi-password').value = "";
+      } catch (err) {
+        notify(err.message, "error");
+      }
+    }
+
+    // --- SOUND ENGINE SEQUENCER ---
+    function playSynthSound(trackIndex) {
+      try {
+        const AudioContext = window.AudioContext || window.webkitAudioContext;
+        const ctx = new AudioContext();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+
+        if (trackIndex === 0) { // Bass Kick
+          osc.frequency.setValueAtTime(140, ctx.currentTime);
+          osc.frequency.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.35);
+          gain.gain.setValueAtTime(1, ctx.currentTime);
+          gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.35);
+          osc.start();
+          osc.stop(ctx.currentTime + 0.35);
+        } else if (trackIndex === 1) { // Snare
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(220, ctx.currentTime);
+          gain.gain.setValueAtTime(0.7, ctx.currentTime);
+          gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.2);
+          osc.start();
+          osc.stop(ctx.currentTime + 0.2);
+        } else if (trackIndex === 2) { // Hi-Hat
+          osc.type = 'sawtooth';
+          osc.frequency.setValueAtTime(9000, ctx.currentTime);
+          gain.gain.setValueAtTime(0.4, ctx.currentTime);
+          gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.07);
+          osc.start();
+          osc.stop(ctx.currentTime + 0.07);
+        } else if (trackIndex === 3) { // Synth Shot
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(330, ctx.currentTime);
+          osc.frequency.setValueAtTime(440, ctx.currentTime + 0.1);
+          gain.gain.setValueAtTime(0.5, ctx.currentTime);
+          gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.4);
+          osc.start();
+          osc.stop(ctx.currentTime + 0.4);
+        }
+      } catch (e) {
+        console.warn("Client browser blocked synth generation: AudioContext initialization required target interaction first.", e);
+      }
+    }
+
+    function toggleSequencer() {
+      sequencerPlaying = !sequencerPlaying;
+      const btn = document.getElementById('seq-toggle-btn');
+      
+      if (sequencerPlaying) {
+        btn.innerText = "Stop Beats";
+        btn.className = "px-4 py-1.5 rounded-lg text-xs font-bold transition bg-rose-600 hover:bg-rose-500 text-white";
+        
+        sequencerInterval = setInterval(() => {
+          currentStep = (currentStep + 1) % 8;
+          // Trigger sounds and visual updates
+          sequencerGrid.forEach((row, rowIndex) => {
+            if (row[currentStep] === 1) {
+              playSynthSound(rowIndex);
+            }
+          });
+          renderSequencerCells();
+        }, 210);
+      } else {
+        btn.innerText = "Run Sequencer";
+        btn.className = "px-4 py-1.5 rounded-lg text-xs font-bold transition bg-indigo-600 hover:bg-indigo-500 text-white";
+        clearInterval(sequencerInterval);
+        currentStep = 0;
+        renderSequencerCells();
+      }
+    }
+
+    function clearSequencer() {
+      sequencerGrid = [
+        [0, 0, 0, 0, 0, 0, 0, 0],
+        [0, 0, 0, 0, 0, 0, 0, 0],
+        [0, 0, 0, 0, 0, 0, 0, 0],
+        [0, 0, 0, 0, 0, 0, 0, 0]
+      ];
+      renderSequencerCells();
+    }
+
+    function toggleSequencerCell(row, col) {
+      sequencerGrid[row][col] = sequencerGrid[row][col] === 1 ? 0 : 1;
+      renderSequencerCells();
+    }
+
+    // --- DOM RENDERING UTILS ---
+
+    function formatTime(secs) {
+      const m = Math.floor(secs / 60);
+      const s = Math.floor(secs % 60);
+      return `${m}:${s < 10 ? '0' : ''}${s}`;
+    }
+
+    // Update Player View details
+    function renderCurrentTrack() {
+      const container = document.getElementById('track-meta-container');
+      const bg = document.getElementById('body-bg');
+      
+      if (!state.currentTrack) {
+        bg.style.backgroundImage = 'none';
+        return;
+      }
+
+      // Dynamic Cover & Gradient Theme matching
+      const colors = state.currentTrack.color || ["#6366f1", "#4f46e5"];
+      bg.style.backgroundImage = `radial-gradient(circle at top right, ${colors[0]}1A, transparent 55%), radial-gradient(circle at bottom left, ${colors[1]}0A, transparent 55%)`;
+
+      container.innerHTML = `
+        <div class="relative group mx-auto md:mx-0">
+          <img 
+            src="${state.currentTrack.cover}" 
+            alt="${state.currentTrack.title}"
+            class="w-28 h-28 md:w-36 md:h-36 rounded-2xl object-cover shadow-2xl transition-transform duration-500 ${state.isPlaying ? 'scale-105 shadow-indigo-500/10' : 'scale-100'}"
+          />
+        </div>
+        <div class="flex-1 text-center md:text-left">
+          <span class="text-xs bg-indigo-500/10 text-indigo-300 font-mono px-2.5 py-1 rounded-full border border-indigo-500/20">
+            PI SPEAKER DAEMON ACTIVE
+          </span>
+          <h2 class="text-2xl md:text-4xl font-extrabold tracking-tight mt-2 text-white">
+            ${state.currentTrack.title}
+          </h2>
+          <p class="text-base text-zinc-400 mt-1">${state.currentTrack.artist} — <span class="italic">${state.currentTrack.album}</span></p>
+          
+          <div class="flex flex-wrap items-center justify-center md:justify-start gap-2 mt-4 text-xs text-zinc-400">
+            <span class="flex items-center gap-1.5 px-2 py-1 rounded bg-zinc-800/80 border border-zinc-700/50">
+              <i data-lucide="bluetooth" class="w-3 h-3 text-blue-400"></i>
+              ${state.btDevices.find(d => d.connected)?.name || "Primary Audio Out"}
+            </span>
+            ${state.sleepTimer !== 'off' ? `
+              <span class="flex items-center gap-1.5 px-2 py-1 rounded bg-amber-500/10 text-amber-400 border border-amber-500/20 animate-pulse">
+                <i data-lucide="clock" class="w-3 h-3"></i> Active Sleep Timer
+              </span>
+            ` : ''}
+          </div>
+        </div>
+      `;
+
+      // Update play/pause icon
+      const playPauseIcon = document.getElementById('play-pause-icon');
+      playPauseIcon.setAttribute('data-lucide', state.isPlaying ? 'pause' : 'play');
+
+      // Progress updating
+      document.getElementById('time-progress').innerText = formatTime(state.trackProgress);
+      document.getElementById('time-total').innerText = formatTime(state.trackDuration);
+      
+      const percent = state.trackDuration > 0 ? (state.trackProgress / state.trackDuration) * 100 : 0;
+      document.getElementById('seek-fill').style.width = `${percent}%`;
+
+      // Update volume inputs
+      document.getElementById('volume-slider').value = state.volume;
+      document.getElementById('volume-label').innerText = `${state.volume}%`;
+
+      lucide.createIcons();
+    }
+
+    function togglePlayback() {
+      sendPlayerControl(state.isPlaying ? 'pause' : 'resume');
+    }
+
+    function handleVolumeChange(e) {
+      const val = parseInt(e.target.value);
+      document.getElementById('volume-label').innerText = `${val}%`;
+      sendPlayerControl('volume', { volume: val });
+    }
+
+    function handleSeek(e) {
+      const rect = document.getElementById('seek-container').getBoundingClientRect();
+      const x = e.clientX - rect.left;
+      const percentage = x / rect.width;
+      const seekTime = Math.round(percentage * state.trackDuration);
+      document.getElementById('seek-fill').style.width = `${percentage * 100}%`;
+      sendPlayerControl('seek', { seconds: seekTime });
+    }
+
+    // Render local tracks browser
+    function renderLibrary() {
+      const list = document.getElementById('library-list');
+      const filtered = state.library.filter(track => 
+        track.title.toLowerCase().includes(state.searchQuery.toLowerCase()) ||
+        track.artist.toLowerCase().includes(state.searchQuery.toLowerCase())
+      );
+
+      if (filtered.length === 0) {
+        list.innerHTML = `
+          <div class="col-span-full py-10 text-center text-zinc-500 text-sm">
+            No matching files found. Check your sync connection or query filter.
+          </div>
+        `;
+        return;
+      }
+
+      list.innerHTML = filtered.map(track => `
+        <div class="p-3 rounded-2xl border transition duration-200 flex items-center justify-between group ${
+          state.currentTrack?.id === track.id 
+            ? 'bg-indigo-600/10 border-indigo-500/40 text-indigo-200' 
+            : 'bg-zinc-800/30 border-zinc-800/60 hover:bg-zinc-800/50 hover:border-zinc-700 text-zinc-300'
+        }">
+          <div onclick="sendPlayerControl('play', { trackId: ${track.id} })" class="flex items-center gap-3 cursor-pointer flex-1 overflow-hidden">
+            <img src="${track.cover}" alt="${track.title}" class="w-10 h-10 rounded-lg object-cover" />
+            <div class="overflow-hidden">
+              <h4 class="font-semibold text-sm truncate text-white">${track.title}</h4>
+              <p class="text-xs text-zinc-400 truncate">${track.artist}</p>
+            </div>
+          </div>
+          <div class="flex items-center gap-2 ml-2">
+            <span class="text-xs font-mono text-zinc-500 mr-2">${track.duration}</span>
+            <button 
+              onclick="sendPlayerControl('queue_add', { trackId: ${track.id} })"
+              class="p-1.5 rounded-lg bg-zinc-800/80 hover:bg-indigo-600 hover:text-white transition text-zinc-400"
+              title="Add to queue"
+            >
+              <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+            </button>
+          </div>
+        </div>
+      `).join('');
+
+      lucide.createIcons();
+    }
+
+    function handleSearch(e) {
+      state.searchQuery = e.target.value;
+      renderLibrary();
+    }
+
+    // Live Queue Render
+    function renderQueue() {
+      const list = document.getElementById('queue-list');
+      const label = document.getElementById('queue-status-text');
+
+      label.innerText = `${state.queue.length} track(s) lined up`;
+
+      if (state.queue.length === 0) {
+        list.innerHTML = `
+          <div class="text-center py-6 text-zinc-500 text-xs">
+            Nothing upcoming. Add tracks from your library!
+          </div>
+        `;
+        return;
+      }
+
+      list.innerHTML = state.queue.map((track, idx) => `
+        <div class="flex items-center justify-between p-2.5 rounded-xl bg-zinc-800/20 border border-zinc-800/50">
+          <div class="flex items-center gap-3">
+            <span class="text-xs font-mono text-zinc-600">#${idx + 1}</span>
+            <img src="${track.cover}" alt="${track.title}" class="w-8 h-8 rounded-lg object-cover" />
+            <div>
+              <h4 class="text-xs font-semibold text-zinc-200">${track.title}</h4>
+              <p class="text-[10px] text-zinc-400">${track.artist}</p>
+            </div>
+          </div>
+          <span class="text-xs font-mono text-zinc-500">${track.duration}</span>
+        </div>
+      `).join('');
+    }
+
+    // Bluetooth Devices Injection
+    function renderBluetooth() {
+      const container = document.getElementById('bt-devices-list');
+
+      if (state.btDevices.length === 0) {
+        container.innerHTML = `
+          <div class="text-center py-2 text-xs text-zinc-500">
+            No Bluetooth devices found. Click Scan.
+          </div>
+        `;
+        return;
+      }
+
+      container.innerHTML = state.btDevices.map(device => `
+        <div class="flex items-center justify-between p-2.5 rounded-xl bg-zinc-800/30 border border-zinc-800/60 text-xs">
+          <div class="flex items-center gap-2">
+            <i data-lucide="bluetooth" class="${device.connected ? 'text-blue-400' : 'text-zinc-500'} w-4.5 h-4.5"></i>
+            <span class="font-medium ${device.connected ? 'text-zinc-100' : 'text-zinc-400'}">${device.name}</span>
+          </div>
+          <button 
+            onclick="toggleBluetoothDevice('${device.id}', ${device.connected})"
+            class="px-3 py-1 rounded-lg font-bold text-[10px] uppercase tracking-wider transition ${
+              device.connected 
+                ? 'bg-zinc-800 text-rose-400 border border-rose-500/20 hover:bg-rose-500/10' 
+                : 'bg-indigo-600 hover:bg-indigo-500 text-white'
+            }"
+          >
+            ${device.connected ? 'Disconnect' : 'Connect'}
+          </button>
+        </div>
+      `).join('');
+
+      lucide.createIcons();
+    }
+
+    // Render Matrix Sequencer layout
+    function buildSequencerGridStructure() {
+      const container = document.getElementById('sequencer-grid-container');
+      container.innerHTML = tracksLabels.map((label, rowIndex) => `
+        <div class="flex items-center gap-3">
+          <span class="w-24 text-xs font-semibold text-zinc-400 truncate">${label}</span>
+          <div class="flex-1 grid grid-cols-8 gap-1.5" id="seq-row-${rowIndex}">
+            <!-- Cells generated dynamically -->
+          </div>
+        </div>
+      `).join('');
+      renderSequencerCells();
+    }
+
+    function renderSequencerCells() {
+      for (let r = 0; r < 4; r++) {
+        const rowDiv = document.getElementById(`seq-row-${r}`);
+        if (!rowDiv) continue;
+
+        rowDiv.innerHTML = Array.from({ length: 8 }).map((_, c) => {
+          const isActive = sequencerGrid[r][c] === 1;
+          const isCurrentPlayhead = currentStep === c && sequencerPlaying;
+          
+          return `
+            <button 
+              onclick="toggleSequencerCell(${r}, ${c})"
+              class="aspect-square sm:h-12 rounded-lg transition-all duration-150 relative ${
+                isActive 
+                  ? 'bg-indigo-600 border border-indigo-400/50 shadow-md shadow-indigo-600/20' 
+                  : 'bg-zinc-800/60 border border-zinc-800 hover:bg-zinc-700/60'
+              }"
+            >
+              ${isCurrentPlayhead ? `
+                <div class="absolute inset-0 border-2 border-amber-400 rounded-lg animate-pulse"></div>
+              ` : ''}
+            </button>
+          `;
+        }).join('');
+      }
+    }
+
+    // --- CANVAS VISUALIZER ---
+    function initVisualizer() {
+      const canvas = document.getElementById('visualizer');
+      if (!canvas) return;
+      const ctx = canvas.getContext('2d');
+      let width = canvas.width = canvas.parentElement.clientWidth;
+      let height = canvas.height = 120;
+
+      window.addEventListener('resize', () => {
+        width = canvas.width = canvas.parentElement.clientWidth;
+        height = canvas.height = 120;
+      });
+
+      const barCount = 36;
+      const barWidth = (width / barCount) - 3;
+      const bars = Array.from({ length: barCount }, () => 2);
+
+      function draw() {
+        ctx.clearRect(0, 0, width, height);
+
+        const colors = state.currentTrack?.color || ["#6366f1", "#4f46e5"];
+        const grad = ctx.createLinearGradient(0, height, 0, 0);
+        grad.addColorStop(0, colors[0]);
+        grad.addColorStop(1, colors[1]);
+
+        for (let i = 0; i < barCount; i++) {
+          if (state.isPlaying) {
+            const target = Math.sin(Date.now() * 0.003 + i) * 40 + 50 + (Math.random() * 25);
+            bars[i] += (target - bars[i]) * 0.25;
+          } else {
+            bars[i] += (4 - bars[i]) * 0.1;
+          }
+
+          const x = i * (barWidth + 3);
+          const y = height - Math.max(4, bars[i]);
+
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.roundRect(x, y, barWidth, Math.max(4, bars[i]), 4);
+          ctx.fill();
+        }
+        animationFrameId = requestAnimationFrame(draw);
+      }
+      draw();
+    }
+
+    // --- SYSTEM INIT ---
+    window.onload = function() {
+      // Setup Lucide initial render
+      lucide.createIcons();
+
+      // Setup DOM modules
+      buildSequencerGridStructure();
+      initVisualizer();
+
+      // Run initial Fetch Queries
+      fetchLibrary();
+      fetchSystemMetrics();
+      fetchBluetoothDevices();
+
+      // Start Synchronized Polling Loops
+      setInterval(fetchSystemMetrics, 4000); // 4s hardware telemetry polling
+      setInterval(fetchPlaybackState, 2000);  // 2s music state sync polling
+    };
+  </script>
+</body>
+</html>
